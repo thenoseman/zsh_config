@@ -13,7 +13,6 @@ alias du="dust"
 alias cat="bat"
 alias dig="doggo"
 alias jqlog="jq -rcR '. as \$line | try (fromjson | .) catch \$line'"
-alias cmus="LC_ALL=C /opt/homebrew/bin/cmus"
 alias m="mise"
 alias date_iso="date -u +'%Y-%m-%dT%H:%m:%SZ'"
 
