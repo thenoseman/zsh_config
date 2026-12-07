@@ -96,8 +96,7 @@ mkdir -p ~/.local/splash-m1
 cd ~/.local/splash-m1
 CURRENT=$(mise ls-remote --minimum-release-age=0 github:paperniuk/splash | tail -n 1)
 URL="https://github.com/paperniuk/splash/releases/download/${CURRENT}/splash-${CURRENT}-arm64-macos26.tar.gz"
-mkdir "${CURRENT}"
-cd "${CURRENT}"
+mkdir "${CURRENT}" && cd "${CURRENT}"
 curl -L -qs -o "${CURRENT}.tar.gz" "${URL}"
 tar xzf "${CURRENT}.tar.gz" --strip-components=1
 rm "${CURRENT}.tar.gz"

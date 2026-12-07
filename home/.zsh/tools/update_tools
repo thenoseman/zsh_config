@@ -71,7 +71,6 @@ BREW_CASKS=(
 	iina                # MPV based video/musicplayer
 	iterm2              # Terminal
 	itsycal             # Small menubar calendar
-	kdiff3              # Diff/Merge tool
 	keepassxc           # Passwords
 	keka                # Archive compression/decompression
 	kekaexternalhelper  # keka as defautl extractor for all known formats
