@@ -1,12 +1,12 @@
-import { TranslateClient, TranslateTextCommand } from "@aws-sdk/client-translate";
+import { TranslateClient, TranslateTextCommand } from '@aws-sdk/client-translate';
 
-export const translate = async event => {
-  const client = new TranslateClient({ region: "eu-central-1" });
+export const translate = async (event) => {
+  const client = new TranslateClient({ region: 'eu-central-1' });
 
   const params = {
-    SourceLanguageCode: event.queryStringParameters.sourceLanguage || "auto",
+    SourceLanguageCode: event.queryStringParameters.sourceLanguage || 'auto',
     TargetLanguageCode: event.queryStringParameters.targetLanguage || process.env.DEFAULT_TARGET_LANGUAGE,
-    Text: event.queryStringParameters.text || "",
+    Text: event.queryStringParameters.text || '',
   };
 
   if (params.Text.length < 1) {
@@ -21,7 +21,7 @@ export const translate = async event => {
   return {
     statusCode: response.$metadata.httpStatusCode,
     headers: {
-      "Content-Type": "application/json",
+      'Content-Type': 'application/json',
     },
     body: JSON.stringify({
       source: response.SourceLanguageCode,
@@ -35,9 +35,9 @@ export const translate = async event => {
 if (process.env.TESTING) {
   const response = await translate({
     queryStringParameters: {
-      text: "Hoe kwam het Stuxnet-virus in 2007 in het hermetisch afgesloten Iraanse nucleaire complex in Natanz?",
-      sourceLanguage: "auto",
-      targetLanguage: "de",
+      text: 'Hoe kwam het Stuxnet-virus in 2007 in het hermetisch afgesloten Iraanse nucleaire complex in Natanz?',
+      sourceLanguage: 'auto',
+      targetLanguage: 'de',
     },
   });
 

@@ -13,8 +13,7 @@
   "devDependencies": {
     "eslint": "^10.3.0",
     "eslint-config-prettier": "^10.1.8",
-    "eslint-plugin-prettier": "^5.5.5",
-    "prettier": "^3.8.3"
+    "eslint-plugin-prettier": "^5.5.5"
   },
   "dependencies": {
     "@aws-sdk/client-translate": "^3.1045.0"
@@ -43,12 +42,5 @@
         "smart"
       ]
     }
-  },
-  "prettier": {
-    "printWidth": 120,
-    "semi": true,
-    "trailingComma": "es5",
-    "endOfLine": "lf",
-    "arrowParens": "avoid"
   }
 }

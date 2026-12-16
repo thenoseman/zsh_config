@@ -1,0 +1,20 @@
+{
+  "plugins": ["unicorn", "oxc"],
+  "categories": {
+    "correctness": "error",
+    "suspicious": "warn"
+  },
+  "rules": {
+    "no-unused-vars": [
+      "error",
+      {
+        "argsIgnorePattern": "^_"
+      }
+    ],
+    "eqeqeq": ["error", "always", { "null": "ignore" }]
+  },
+  "env": {
+    "browser": true,
+    "builtin": true
+  }
+}
