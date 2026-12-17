@@ -5,7 +5,6 @@ fpath=(~/.zsh/zfunctions $fpath)
 autoload -Uz box
 source ~/.zsh/config/functions
 
-typeset -a BREW_TAPS
 typeset -a BREW_CASKS
 typeset -a BREW_PACKAGES
 
@@ -39,6 +38,7 @@ BREW_PACKAGES=(
 	jump                        # directory autojump, alternative to zoxide
 	lima-additional-guestagents # -> colima
 	lua                         # For hammerspoon lib includes
+	marwanvx/tap/oxyaml         # yaml lint + language server
 	node                        # node JS
 	oath-toolkit                # OTP token management/creation
 	openconnect                 # VPN client
@@ -82,10 +82,9 @@ BREW_CASKS=(
 )
 
 NODE_PACKAGES=(
-	eslint_d             # Runs eslint in a background process to improve linting time while editing
-	taze                 # npm package update tui
-	npq                  # safely install npm packages by auditing them pre-install stage
-	yaml-language-server # YAML language server for vim integration
+	eslint_d # Runs eslint in a background process to improve linting time while editing
+	taze     # npm package update tui
+	npq      # safely install npm packages by auditing them pre-install stage
 )
 
 # Other useful stuff outside of homebrew:
