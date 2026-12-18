@@ -62,4 +62,4 @@ export DFT_TAB_WIDTH=2
 export DELTA_FEATURES="diff-so-fancy"
 
 # tombi TOML validator (https://tombi-toml.github.io/tombi/docs/cli/environment-variables)
-export TOMBI_OFFLINE=true
+#export TOMBI_OFFLINE=true

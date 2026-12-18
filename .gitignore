@@ -3,14 +3,13 @@
 LOCAL_VERSION
 amazon-shell-tools.sh
 default.profraw
-home/.config/albert/core.db
 home/.config/github-Copilot
 home/.config/lazygit/state.yml
+home/.hammerspoon/ClipboardToolSqlite.sqlite3
 home/.hammerspoon/secrets.lua
 home/.kdiff3rc
+home/.zsh/**/*.zwc
 home/.zsh/cache/
 home/.zsh/modules/fzf-tab/
 home/.zsh/private/*
-home/.zsh/**/*.zwc
-home/.hammerspoon/ClipboardToolSqlite.sqlite3
 home/.zsh/zfunctions/_mise
