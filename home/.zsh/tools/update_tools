@@ -1,6 +1,5 @@
 #!/usr/bin/env zsh
 # vim: set ft=sh:
-# shellcheck disable=SC2034
 fpath=(~/.zsh/zfunctions $fpath)
 autoload -Uz box
 source ~/.zsh/config/functions
@@ -78,7 +77,7 @@ BREW_CASKS=(
 	music-decoy         # Do not autostart music.app when devices connect
 	namechanger         # File renamer GUI
 	shottr              # Menubar screenshot utility
-	typora              # Markdown editor#
+	typora              # Markdown editor
 )
 
 NODE_PACKAGES=(
@@ -89,8 +88,11 @@ NODE_PACKAGES=(
 
 # Other useful stuff outside of homebrew:
 OUTSIDE_OF_HOMEBREW=(
-	disk-inventory-x # Find large files (https://www.derlien.com/)
-	quickrecorder    # https://github.com/lihaoyun6/QuickRecorder/releases (Record screen as video)
+	flowvision    # Image viewer (https://flowvision.app/en/)
+	opendisk      # Disk space analyser (https://opendisk.app/de)
+	qr-journal    # QR code scanning and generation — on the Mac! (https://www.joshjacob.com/mac-development/qrjournal.php)
+	quickrecorder # Record screen as video (https://github.com/lihaoyun6/QuickRecorder/releases)
+	transnomino   # Batch file renamer (https://www.transnomino.com/index.html)
 )
 
 #
