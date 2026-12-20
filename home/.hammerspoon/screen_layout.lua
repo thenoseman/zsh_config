@@ -108,9 +108,8 @@ log.i("Using config '" .. layout_file .. "'")
 local CONFIG = require("layout." .. layout_file)
 
 --
--- Backgrounbd images are settable via the layout/*.lua files
+-- Background images are settable via the layout/*.lua files
 --
-
 if CONFIG.desktopImagePathPrimary and file_exists(CONFIG.desktopImagePathPrimary) then
   log.i("Using desktop image for PRIMARY: " .. CONFIG.desktopImagePathPrimary)
   primaryDisplay:desktopImageURL("file://" .. CONFIG.desktopImagePathPrimary)
@@ -121,6 +120,7 @@ if CONFIG.desktopImagePathSecondary and file_exists(CONFIG.desktopImagePathSecon
   secondaryDisplay:desktopImageURL("file://" .. CONFIG.desktopImagePathSecondary)
 end
 
+--
 -- cmd+shift+<trigger> config:
 --
 -- 1 : 2/3 screen size, anchor top left, screen 1
@@ -133,7 +133,6 @@ local triggers = {
   ["5"] = { x = 0.34, y = 0, w = 0.66, h = 1 },
   ["6"] = { x = 0.0, y = 0, w = 0.50, h = 1 },
 }
--- Loop and define hotkeys
 for trigger, moveConfig in pairs(triggers) do
   hs.hotkey.bind({ "cmd", "shift" }, trigger, function()
     local focusedWindow = hs.window.focusedWindow()
@@ -141,12 +140,16 @@ for trigger, moveConfig in pairs(triggers) do
   end)
 end
 
+--
 -- Standard layout: Defined in layout/*.lua
+--
 hs.hotkey.bind({ "cmd", "shift" }, "9", function()
   hs.layout.apply(CONFIG.windowLayout, windowTitleComparator)
 end)
 
+--
 -- Make the window wider to the LEFT
+--
 hs.hotkey.bind({ "cmd", "shift" }, "7", function()
   local focusedWindow = hs.window.focusedWindow()
   local screen = focusedWindow:screen()
@@ -162,7 +165,9 @@ hs.hotkey.bind({ "cmd", "shift" }, "7", function()
   end
 end)
 
--- Make the window narrower from the LEFT
+--
+-- Make the window wider to the LEFT
+--
 hs.hotkey.bind({ "cmd", "shift" }, "8", function()
   local focusedWindow = hs.window.focusedWindow()
   local screen = focusedWindow:screen()

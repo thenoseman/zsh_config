@@ -1,5 +1,3 @@
---
--- Company setup (bad HP 524pm displays)
 local M = {}
 
 --
