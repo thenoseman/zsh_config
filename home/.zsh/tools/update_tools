@@ -73,6 +73,7 @@ BREW_CASKS=(
 	keepassxc           # Passwords
 	keka                # Archive compression/decompression
 	kekaexternalhelper  # keka as defautl extractor for all known formats
+	localsend           # Sends files to any architecture
 	macvim-app          # Editor
 	music-decoy         # Do not autostart music.app when devices connect
 	namechanger         # File renamer GUI
@@ -88,11 +89,12 @@ NODE_PACKAGES=(
 
 # Other useful stuff outside of homebrew:
 OUTSIDE_OF_HOMEBREW=(
-	flowvision    # Image viewer (https://flowvision.app/en/)
-	opendisk      # Disk space analyser (https://opendisk.app/de)
-	qr-journal    # QR code scanning and generation — on the Mac! (https://www.joshjacob.com/mac-development/qrjournal.php)
-	quickrecorder # Record screen as video (https://github.com/lihaoyun6/QuickRecorder/releases)
-	transnomino   # Batch file renamer (https://www.transnomino.com/index.html)
+	flowvision     # Image viewer (https://flowvision.app/en/)
+	opendisk       # Disk space analyser (https://opendisk.app/de)
+	qr-journal     # QR code scanning and generation — on the Mac! (https://www.joshjacob.com/mac-development/qrjournal.php)
+	quickrecorder  # Record screen as video (https://github.com/lihaoyun6/QuickRecorder/releases)
+	stealthpointer # crossover: Hide cursor on demand (https://github.com/Alien4042x/StealthPointer)
+	transnomino    # Batch file renamer (https://www.transnomino.com/index.html)
 )
 
 #
