@@ -92,6 +92,94 @@ local last_change = nil
 -- In-memory display cache (populated from SQLite on start)
 local clipboard_history = nil
 
+local function safeHash(value)
+  if value == nil then
+    return nil
+  end
+  local ok, hash = pcall(hashfn, value)
+  if ok then
+    return hash
+  end
+  return tostring(value)
+end
+
+local function utf8Prefix(value, maxBytes)
+  if value == nil or #value <= maxBytes then
+    return value
+  end
+
+  local prefix = string.sub(value, 1, maxBytes)
+  -- Lua 5.3-style string length; discard a trailing partial UTF-8 sequence.
+  local i = #prefix
+  while i > 0 do
+    local byte = string.byte(prefix, i)
+    if byte < 128 then
+      break
+    elseif byte >= 194 and byte <= 244 then
+      local expected = 2
+      if byte >= 224 then expected = 3 end
+      if byte >= 240 then expected = 4 end
+      if i + expected - 1 == #prefix then
+        break
+      end
+    elseif i == #prefix then
+      prefix = string.sub(prefix, 1, i - 1)
+    end
+    i = i - 1
+  end
+  return prefix
+end
+
+local function isWhitespaceOnly(value)
+  if type(value) ~= "string" or value == "" then
+    return false
+  end
+
+  local i = 1
+  local size = #value
+  while i <= size do
+    local byte = string.byte(value, i)
+
+    if byte == 32 or (byte >= 9 and byte <= 13) then
+      i = i + 1
+    elseif byte == 194 then
+      local nextByte = string.byte(value, i + 1)
+      if nextByte and ((nextByte >= 160 and nextByte <= 255) or nextByte == 133) then
+        i = i + 2
+      else
+        return false
+      end
+    elseif byte == 226 then
+      local b2, b3 = string.byte(value, i + 1), string.byte(value, i + 2)
+      if b2 == 128 and b3 and ((b3 >= 128 and b3 <= 138) or b3 == 144 or b3 == 175 or b3 == 160 or b3 == 161) then
+        i = i + 3
+      elseif b2 == 129 and b3 and b3 == 160 then
+        i = i + 3
+      else
+        return false
+      end
+    elseif byte == 227 then
+      local b2, b3 = string.byte(value, i + 1), string.byte(value, i + 2)
+      if b2 == 129 and b3 == 129 then
+        i = i + 3
+      else
+        return false
+      end
+    elseif byte == 240 then
+      local b2, b3, b4 = string.byte(value, i + 1), string.byte(value, i + 2), string.byte(value, i + 3)
+      if b2 == 159 and b3 == 146 and b4 == 151 then
+        i = i + 4
+      else
+        return false
+      end
+    else
+      return false
+    end
+  end
+
+  return true
+end
+
 local styledTextAttribs = {
   paragraphStyle = { maximumLineHeight = 15 },
   font = { name = "InconsolataGo Nerd Font", size = 14 },
@@ -106,10 +194,12 @@ end
 local function rowToHistoryEntry(row, maxSize)
   local display = row.content
   if row.type ~= "image" and #display > maxSize then
-    display = string.sub(display, 1, maxSize) .. "... \n[+" .. (#display - maxSize) .. " bytes more]"
+    display = utf8Prefix(display, maxSize) .. "... \n[+" .. (#display - maxSize) .. " bytes more]"
   end
+
   return {
     content = display,
+    fullContent = row.content,
     id = row.id,
     type = row.type,
     subText = row.sub_text,
@@ -119,20 +209,22 @@ end
 
 -- Internal method - process the selected item from the chooser.
 function obj:pasteSelectedItem(value)
-  if value == nil then
+  if value == nil or value.storeId == nil or self.store == nil then
     return
   end
 
-  if self.prevFocusedWindow ~= nil then
-    self.prevFocusedWindow:focus()
+  local stmt = self.store:prepare("SELECT content, type FROM pasteboard WHERE id = ?")
+  if stmt == nil then
+    print("ClipboardToolSqlite error: " .. self.store:error_message())
+    return
   end
 
-  local stmt = self.store:prepare("SELECT content, type FROM pasteboard WHERE id = ?")
   stmt:bind_values(value.storeId)
   local result = stmt:step()
-
-  if result ~= hs.sqlite3.DONE and result ~= hs.sqlite3.ROW then
-    print("ClipboardToolSqlite error: " .. self.store:error_message())
+  if result ~= hs.sqlite3.ROW then
+    if result ~= hs.sqlite3.DONE then
+      print("ClipboardToolSqlite error: " .. self.store:error_message())
+    end
     stmt:finalize()
     return
   end
@@ -144,21 +236,30 @@ function obj:pasteSelectedItem(value)
   stmt:reset()
   stmt:finalize()
 
-  if not success then
-    print("[ClipboardToolSqlite] Error: " .. r)
+  if not success or row == nil or row.content == nil or row.type == nil then
+    if r then print("[ClipboardToolSqlite] Error: " .. r) end
     return
   end
 
-  last_change = pasteboard.changeCount()
-
-  if row.type == "image" then
-    pasteboard.writeObjects(hs.image.imageFromURL(row.content))
-  else
-    pasteboard.setContents(row.content)
+  if self.prevFocusedWindow ~= nil then
+    self.prevFocusedWindow:focus()
   end
 
-  -- Plain paste; JSON/iTerm2 formatting removed
-  hs.eventtap.keyStroke({ "cmd" }, "v")
+  hs.timer.doAfter(0.05, function()
+    if row.type == "image" then
+      local image = hs.image.imageFromURL(row.content)
+      if image == nil then
+        hs.notify.show("ClipboardToolSqlite", "Could not restore clipboard image", "")
+        return
+      end
+      pasteboard.writeObjects(image)
+    else
+      pasteboard.setContents(row.content)
+    end
+
+    last_change = pasteboard.changeCount()
+    hs.eventtap.keyStroke({ "cmd" }, "v")
+  end)
 end
 
 -- Internal method: deduplicate the given list, and restrict it to the history size limit
@@ -166,8 +267,9 @@ function obj:dedupe_and_resize(list)
   local res = {}
   local hashes = {}
   for _, v in ipairs(list) do
-    if #res < self.hist_size and v.content ~= nil then
-      local hash = hashfn(v.content)
+    local identity = v.fullContent or v.content
+    if #res < self.hist_size and identity ~= nil then
+      local hash = safeHash(v.type .. "\0" .. identity)
       if (not self.deduplicate) or not hashes[hash] then
         table.insert(res, v)
         hashes[hash] = true
@@ -178,10 +280,24 @@ function obj:dedupe_and_resize(list)
 end
 
 function obj:cleanup_store_handler()
-  local stmt =
-    self.store:prepare("DELETE FROM pasteboard WHERE id NOT IN (SELECT id FROM pasteboard ORDER BY id DESC LIMIT ?)")
+  if self.store == nil then
+    return
+  end
+
+  local stmt = self.store:prepare(
+    "DELETE FROM pasteboard WHERE id NOT IN (SELECT id FROM pasteboard ORDER BY id DESC LIMIT ?)"
+  )
+  if stmt == nil then
+    print("ClipboardToolSqlite cleanup error: " .. self.store:error_message())
+    return
+  end
+
   stmt:bind_values(self.hist_size)
-  stmt:step()
+  local result = stmt:step()
+  if result ~= hs.sqlite3.DONE then
+    print("ClipboardToolSqlite cleanup error: " .. self.store:error_message())
+  end
+  stmt:reset()
   stmt:finalize()
 end
 
@@ -196,6 +312,8 @@ end
 ---  * None
 function obj:pasteboardToClipboard(item)
   local display = item
+  local fullContent = item
+  local thumbnail = nil
   local type = "string"
   local sub_text = nil
 
@@ -203,25 +321,38 @@ function obj:pasteboardToClipboard(item)
   if isImage(item) then
     local size = item:size()
     type = "image"
-    display = item:size({ ["h"] = 100, ["w"] = 250 }):encodeAsURLString()
-    item = item:encodeAsURLString()
+    fullContent = item:encodeAsURLString()
+    display = fullContent
+    thumbnail = item:size({ ["h"] = 100, ["w"] = 250 })
     sub_text = "Image: " .. math.floor(size.w) .. " x " .. math.floor(size.h) .. " px"
   end
 
-  if type == "string" and #item > self.maxSizeEntryDisplay then
-    display = string.sub(item, 1, self.maxSizeEntryDisplay)
+  if type == "string" and #fullContent > self.maxSizeEntryDisplay then
+    display = utf8Prefix(fullContent, self.maxSizeEntryDisplay)
       .. "... \n[+"
-      .. (#item - self.maxSizeEntryDisplay)
+      .. (#fullContent - self.maxSizeEntryDisplay)
       .. " bytes more]"
   end
 
-  self.sqlite_insert_stmt:bind_values(type, item, sub_text)
-  self.sqlite_insert_stmt:step()
-  self.sqlite_insert_stmt:reset()
-  local storeId = self.store:last_insert_rowid()
+  if self.sqlite_insert_stmt == nil or self.store == nil then
+    print("[ClipboardToolSqlite] Cannot insert: datastore is not initialized")
+    return
+  end
 
+  local okBind = self.sqlite_insert_stmt:bind_values(type, fullContent, sub_text)
+  local result = okBind and self.sqlite_insert_stmt:step()
+  self.sqlite_insert_stmt:reset()
+
+  if not okBind or result ~= hs.sqlite3.DONE then
+    print("ClipboardToolSqlite insert error: " .. self.store:error_message())
+    return
+  end
+
+  local storeId = self.store:last_insert_rowid()
   local entry = {
     content = display,
+    fullContent = fullContent,
+    thumbnail = thumbnail,
     id = storeId,
     type = type,
     subText = sub_text,
@@ -246,7 +377,7 @@ function obj._populateChooser(_self)
     if v.type == "image" then
       chooser_item.subText = nil
       chooser_item.text = v.subText
-      chooser_item.image = hs.image.imageFromURL(v.content)
+      chooser_item.image = v.thumbnail or hs.image.imageFromURL(v.fullContent or v.content)
     end
 
     table.insert(menuData, chooser_item)
@@ -284,16 +415,34 @@ function obj:checkAndStorePasteboard()
   local now = pasteboard.changeCount()
   if now > last_change then
     if (not self.honor_ignoredidentifiers) or self:shouldBeStored() then
-      local current_clipboard = pasteboard.readImage() or pasteboard.getContents()
+      local current_clipboard = nil
+
+      -- Prefer text when available; otherwise inspect the pasteboard image.
+      local types = hs.pasteboard.pasteboardTypes()
+      local imageType = false
+      for _, clipboardType in ipairs(types) do
+        if clipboardType == "public.tiff" or clipboardType == "public.png"
+          or clipboardType == "com.compuserve.gif" or clipboardType == "public.image" then
+          imageType = true
+          break
+        end
+      end
+
+      if imageType then
+        current_clipboard = pasteboard.readImage()
+      end
+      if current_clipboard == nil then
+        current_clipboard = pasteboard.getContents()
+      end
 
       -- Do not add whitespace-only content
       if current_clipboard ~= nil then
-        if isImage(current_clipboard) or (string.match(current_clipboard, "^%s+$") == nil) then
+        if isImage(current_clipboard) or not isWhitespaceOnly(current_clipboard) then
           self:pasteboardToClipboard(current_clipboard)
         end
       end
     end
-    last_change = now
+    last_change = pasteboard.changeCount()
   end
 end
 
@@ -301,41 +450,97 @@ end
 --- Method
 --- Start the clipboard history collector
 function obj:start()
+  self:stop()
+
+  if type(self.frequency) ~= "number" or self.frequency <= 0 then
+    self.frequency = 0.8
+  end
+  if type(self.hist_size) ~= "number" or self.hist_size < 1 then
+    self.hist_size = 100
+  end
+  if type(self.maxSizeEntryDisplay) ~= "number" or self.maxSizeEntryDisplay < 1 then
+    self.maxSizeEntryDisplay = 200
+  end
+
   self.store = sqlite.open(hs.configdir .. "/ClipboardToolSqlite.sqlite3")
-  self.store:exec([[
+  if self.store == nil then
+    hs.notify.show("ClipboardToolSqlite", "Could not open clipboard database", "")
+    return
+  end
+  local execResult = self.store:exec([[
     CREATE TABLE IF NOT EXISTS pasteboard (
       id       INTEGER PRIMARY KEY AUTOINCREMENT,
       type     TEXT NOT NULL,
       content  BLOB NOT NULL,
       sub_text TEXT
     );
-    CREATE INDEX IF NOT EXISTS idx_pasteboard_id ON pasteboard(id);
+    PRAGMA busy_timeout = 5000;
   ]])
+  if execResult ~= nil and execResult ~= true and execResult ~= 0 then
+    hs.notify.show("ClipboardToolSqlite", "Could not initialize clipboard database: " .. tostring(self.store:error_message()), "")
+    self.store:close()
+    self.store = nil
+    return
+  end
+
   self.sqlite_insert_stmt = self.store:prepare([[INSERT INTO pasteboard(type, content, sub_text) VALUES(?, ?, ?);]])
+  if self.sqlite_insert_stmt == nil then
+    hs.notify.show("ClipboardToolSqlite", "Could not prepare clipboard insert", "")
+    self.store:close()
+    self.store = nil
+    return
+  end
 
   clipboard_history = {}
-  for row in
-    self.store:nrows(
-      string.format("SELECT id, type, content, sub_text FROM pasteboard ORDER BY id DESC LIMIT %d", self.hist_size)
-    )
-  do
-    table.insert(clipboard_history, rowToHistoryEntry(row, self.maxSizeEntryDisplay))
+  local loadStmt = self.store:prepare(
+    string.format("SELECT id, type, content, sub_text FROM pasteboard ORDER BY id DESC LIMIT %d", self.hist_size)
+  )
+
+  if loadStmt == nil then
+    hs.notify.show("ClipboardToolSqlite", "Could not load clipboard history: " .. tostring(self.store:error_message()), "")
+  else
+    while loadStmt:step() == hs.sqlite3.ROW do
+      local row = nil
+      local rowSuccess, rowError = pcall(function()
+        row = loadStmt:get_named_values()
+      end)
+      if rowSuccess and row ~= nil and row.id ~= nil and row.type ~= nil and row.content ~= nil then
+        table.insert(clipboard_history, rowToHistoryEntry(row, self.maxSizeEntryDisplay))
+      elseif not rowSuccess then
+        print("[ClipboardToolSqlite] Error loading row: " .. tostring(rowError))
+      end
+    end
+    loadStmt:reset()
+    loadStmt:finalize()
   end
   clipboard_history = self:dedupe_and_resize(clipboard_history)
 
   last_change = pasteboard.changeCount()
 
   -- Build the chooser
-  self.selectorobj = hs.chooser.new(hs.fnutils.partial(self.pasteSelectedItem, self))
-  self.selectorobj:choices(hs.fnutils.partial(self._populateChooser, self))
+  local chooserSuccess, chooserOrError = pcall(function()
+    self.selectorobj = hs.chooser.new(hs.fnutils.partial(self.pasteSelectedItem, self))
+    self.selectorobj:choices(hs.fnutils.partial(self._populateChooser, self))
+  end)
+  if not chooserSuccess then
+    hs.notify.show("ClipboardToolSqlite", "Could not create clipboard chooser: " .. tostring(chooserOrError), "")
+    self:stop()
+    return
+  end
 
   -- Checks for changes on the pasteboard
-  self.timer = hs.timer.new(self.frequency, hs.fnutils.partial(self.checkAndStorePasteboard, self))
-  self.timer:start()
+  local timerSuccess, timerOrError = pcall(function()
+    self.timer = hs.timer.new(self.frequency, hs.fnutils.partial(self.checkAndStorePasteboard, self))
+    self.timer:start()
 
-  -- Trim the database every 2 minutes
-  self.timer_store_cleanup = hs.timer.new(120, hs.fnutils.partial(self.cleanup_store_handler, self))
-  self.timer_store_cleanup:start()
+    -- Trim the database every 2 minutes
+    self.timer_store_cleanup = hs.timer.new(120, hs.fnutils.partial(self.cleanup_store_handler, self))
+    self.timer_store_cleanup:start()
+  end)
+  if not timerSuccess then
+    hs.notify.show("ClipboardToolSqlite", "Could not start clipboard timers: " .. tostring(timerOrError), "")
+    self:stop()
+  end
 end
 
 --- ClipboardTool:stop()
@@ -344,17 +549,23 @@ end
 function obj:stop()
   if self.timer then
     self.timer:stop()
+    self.timer = nil
   end
   if self.timer_store_cleanup then
     self.timer_store_cleanup:stop()
+    self.timer_store_cleanup = nil
   end
   if self.sqlite_insert_stmt then
     self.sqlite_insert_stmt:finalize()
+    self.sqlite_insert_stmt = nil
   end
   if self.store then
     self.store:close()
+    self.store = nil
   end
   self.selectorobj = nil
+  self.prevFocusedWindow = nil
+  clipboard_history = nil
 end
 
 --- ClipboardTool:showClipboard()

@@ -1,10 +1,4 @@
 --
--- MouseCircle
---
-hs.loadSpoon("MouseCircle")
-spoon.MouseCircle:bindHotkeys({ show = { { "cmd", "shift" }, "´" } })
-
---
 -- Clipboardtool based on SQLITE so I can store anything of any size
 --
 hs.loadSpoon("ClipboardToolSqlite")
@@ -21,12 +15,12 @@ hs.loadSpoon("Seal")
 spoon.Seal:bindHotkeys({ show = { { "cmd" }, "Space" } })
 spoon.Seal:loadPlugins({
   "appsfzy",
-  "calc",
-  "nodedocs",
   "awsjsdocs",
   "awstfdocs",
-  "mdndocs",
-  "luadocs",
+  "calc",
   "kubernetesdocs",
+  "luadocs",
+  "mdndocs",
+  "nodedocs",
 })
 spoon.Seal:start()
