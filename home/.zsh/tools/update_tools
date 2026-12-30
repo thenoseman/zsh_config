@@ -9,6 +9,7 @@ typeset -a BREW_PACKAGES
 
 BREW_PACKAGES=(
 	autoconf                    # for fzf-tab native compiling
+	bash-language-server        # A language server for Bash
 	bat                         # a 'cat' clone
 	colima                      # Alternative to docker desktop for Mac
 	coreutils                   # Base tools for every OS
