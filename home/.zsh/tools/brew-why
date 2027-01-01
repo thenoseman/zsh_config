@@ -1,0 +1,198 @@
+#!/usr/bin/env node
+'use strict';
+
+// Show installed dependents using Homebrew's declared direct dependencies.
+const { spawnSync } = require('node:child_process');
+const { writeSync } = require('node:fs');
+
+function brew(...args) {
+  const result = spawnSync('brew', args, {
+    encoding: 'utf8',
+    maxBuffer: 256 * 1024 * 1024,
+  });
+  if (result.stderr) process.stderr.write(result.stderr);
+  if (result.error) throw new Error(`could not run brew: ${result.error.message}`);
+  if (result.status !== 0) {
+    const reason = result.signal ? `signal ${result.signal}` : `exit ${result.status}`;
+    throw new Error(`brew ${args.join(' ')} failed (${reason})`);
+  }
+  return result.stdout;
+}
+
+function formulaIndex(formulae) {
+  const exact = new Map();
+  const candidates = new Map();
+  for (const formula of formulae) {
+    const fullName = formula.full_name;
+    exact.set(fullName, fullName);
+    const names = [formula.name, ...(formula.aliases || []), ...(formula.oldnames || [])];
+    for (const name of names) {
+      for (const candidate of formula.tap ? [name, `${formula.tap}/${name}`] : [name]) {
+        if (!candidates.has(candidate)) candidates.set(candidate, new Set());
+        candidates.get(candidate).add(fullName);
+      }
+    }
+  }
+  return { exact, candidates };
+}
+
+function resolve(name, index) {
+  if (index.exact.has(name)) return index.exact.get(name);
+  const matches = index.candidates.get(name);
+  if (!matches) return undefined;
+  if (matches.size > 1) {
+    throw new Error(`ambiguous formula '${name}': ${[...matches].sort().join(', ')}`);
+  }
+  return matches.values().next().value;
+}
+
+function nodeKey(kind, name) {
+  return `${kind}\0${name}`;
+}
+
+function compareChildren(a, b) {
+  if (a.name !== b.name) return a.name < b.name ? -1 : 1;
+  return a.kind < b.kind ? -1 : a.kind > b.kind ? 1 : 0;
+}
+
+function buildGraph(casks, dependencyLines, index) {
+  const graph = new Map();
+  function add(dependency, kind, name) {
+    if (!graph.has(dependency)) graph.set(dependency, new Map());
+    graph.get(dependency).set(nodeKey(kind, name), { kind, name });
+  }
+
+  for (const line of dependencyLines.split(/\r?\n/)) {
+    if (!line) continue;
+    const colon = line.indexOf(':');
+    if (colon < 0) throw new Error(`unexpected brew deps output: ${JSON.stringify(line)}`);
+    const parent = line.slice(0, colon).trim();
+    const dependent = resolve(parent, index);
+    if (!dependent) throw new Error(`brew deps returned an unknown installed formula: ${parent}`);
+    const dependencies = line.slice(colon + 1).trim();
+    if (!dependencies) continue;
+    for (const name of dependencies.split(/\s+/)) {
+      const dependency = resolve(name, index);
+      if (dependency) add(dependency, 'formula', dependent);
+    }
+  }
+
+  for (const cask of casks) {
+    const name = cask.full_token || cask.token;
+    let dependencies = (cask.depends_on || {}).formula || [];
+    if (typeof dependencies === 'string') dependencies = [dependencies];
+    for (const dep of dependencies) {
+      const dependency = resolve(dep, index);
+      if (dependency) add(dependency, 'cask', name);
+    }
+  }
+
+  return new Map([...graph].map(([name, children]) =>
+    [name, [...children.values()].sort(compareChildren)]));
+}
+
+function pruneGraph(root, graph) {
+  const pruned = new Map();
+  const seen = new Set([nodeKey('formula', root)]);
+  const stack = [{ name: root, children: graph.get(root) || [], index: 0 }];
+  while (stack.length) {
+    const frame = stack[stack.length - 1];
+    if (frame.index === frame.children.length) {
+      stack.pop();
+      continue;
+    }
+    const child = frame.children[frame.index++];
+    const key = nodeKey(child.kind, child.name);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    if (!pruned.has(frame.name)) pruned.set(frame.name, []);
+    pruned.get(frame.name).push(child);
+    if (child.kind === 'formula') {
+      stack.push({ name: child.name, children: graph.get(child.name) || [], index: 0 });
+    }
+  }
+  return pruned;
+}
+
+function printLine(line) {
+  const bytes = Buffer.from(`${line}\n`);
+  for (let offset = 0; offset < bytes.length;) {
+    offset += writeSync(1, bytes, offset, bytes.length - offset);
+  }
+}
+
+function printTree(root, graph) {
+  graph = pruneGraph(root, graph);
+  printLine(root);
+  const stack = [{ name: root, prefix: '', children: graph.get(root) || [], index: 0 }];
+  while (stack.length) {
+    const frame = stack[stack.length - 1];
+    if (frame.index === frame.children.length) {
+      stack.pop();
+      continue;
+    }
+    const child = frame.children[frame.index++];
+    const last = frame.index === frame.children.length;
+    const suffix = child.kind === 'cask' ? ' (cask)' : '';
+    printLine(`${frame.prefix}${last ? '└──' : '├──'} ${child.name}${suffix}`);
+    if (child.kind === 'formula') {
+      stack.push({
+        name: child.name,
+        prefix: frame.prefix + (last ? '    ' : '│   '),
+        children: graph.get(child.name) || [],
+        index: 0,
+      });
+    }
+  }
+}
+
+function parseArgs(args) {
+  const usage = 'Usage: brew-why PACKAGE';
+  let packageName;
+  let positionalOnly = false;
+  for (const arg of args) {
+    if (!positionalOnly && arg === '--') {
+      positionalOnly = true;
+    } else if (!positionalOnly && (arg === '--help' || arg === '-h')) {
+      printLine(`${usage}\n\nShow installed formulae and casks that directly depend on a formula.`);
+      return null;
+    } else if (!positionalOnly && arg.startsWith('-')) {
+      throw new Error(`unknown option: ${arg}\n${usage}`);
+    } else if (packageName !== undefined) {
+      throw new Error(`expected one package\n${usage}`);
+    } else {
+      packageName = arg;
+    }
+  }
+  if (packageName === undefined) throw new Error(`expected a package\n${usage}`);
+  return { packageName };
+}
+
+function main() {
+  const options = parseArgs(process.argv.slice(2));
+  if (!options) return;
+
+  const inventory = JSON.parse(brew('info', '--json=v2', '--installed'));
+  const formulae = inventory.formulae;
+  const index = formulaIndex(formulae);
+  const root = resolve(options.packageName, index);
+  if (!root) throw new Error(`Formula '${options.packageName}' is not installed.`);
+
+  // --installed also filters out outdated or unlinked dependencies, even when
+  // present. Select installed dependents explicitly and filter against inventory.
+  const dependencies = brew(
+    'deps', '--direct', '--for-each', '--formula', '--full-name', '--',
+    ...formulae.map(formula => formula.full_name),
+  );
+  const graph = buildGraph(inventory.casks, dependencies, index);
+  printTree(root, graph);
+}
+
+try {
+  main();
+} catch (error) {
+  if (error.code !== 'EPIPE') {
+    process.stderr.write(`Error: ${error.message}\n`);
+    process.exitCode = 1;
+  }
+}
